@@ -115,13 +115,16 @@ export function parseEuroToCents(value: string): number | null {
 }
 
 // ---------------------------------------------------------------------------
-// Facturatie: per contract maandelijks of jaarlijks. "Volgende factuur" is de datum
-// waarop je de factuur moet maken; met "Gefactureerd" schuift die een periode op.
+// Facturatie: per contract maandelijks, jaarlijks of eenmalig vooraf. "Volgende factuur" is de
+// datum waarop je de factuur moet maken; met "Gefactureerd" schuift die een periode op.
+// Eenmalig = de klant betaalt het hele verblijf (bv. 3 maanden) in één keer: geen terugkerende
+// herinnering. Een factuurdatum is optioneel en verdwijnt na "Gefactureerd".
 // ---------------------------------------------------------------------------
 
 export const BILLING_PERIODS = [
   { value: "MONTHLY", label: "Maandelijks", months: 1 },
-  { value: "YEARLY", label: "Jaarlijks", months: 12 }
+  { value: "YEARLY", label: "Jaarlijks", months: 12 },
+  { value: "ONCE", label: "Eenmalig vooraf", months: 0 }
 ] as const;
 
 export type BillingPeriodValue = (typeof BILLING_PERIODS)[number]["value"];
@@ -142,11 +145,16 @@ export function getBillingLabel(period: string): string {
   return BILLING_PERIODS.find((item) => item.value === period)?.label ?? "Maandelijks";
 }
 
+// Korte omschrijving voor lijst en kaartjes: "Maandelijks gefactureerd" / "Eenmalig vooraf betaald".
+export function getBillingDescription(period: string): string {
+  return period === "ONCE" ? "Eenmalig vooraf betaald" : `${getBillingLabel(period)} gefactureerd`;
+}
+
 // Wie jaarlijks betaalt, krijgt 1 maand gratis: een jaarfactuur is standaard 11 × het maandbedrag.
 export const YEARLY_PAID_MONTHS = 11;
 
 // Bedrag van één factuur. Een zelf ingevuld bedrag gaat voor; anders maandbedrag ×
-// aantal betaalde maanden (maandelijks 1, jaarlijks 11).
+// aantal betaalde maanden (maandelijks 1, jaarlijks 11). Bij eenmalig vul je het totaalbedrag zelf in.
 export function getInvoiceAmountCents(
   monthlyPriceCents: number,
   period: string,
@@ -163,6 +171,8 @@ export function getAnnualRevenueCents(contract: {
   invoiceAmountCents?: number | null;
 }): number {
   const invoice = getInvoiceAmountCents(contract.monthlyPriceCents, contract.billingPeriod, contract.invoiceAmountCents);
+  // Eenmalig: het bedrag telt één keer mee, niet 12 keer.
+  if (contract.billingPeriod === "ONCE") return invoice;
   return invoice * (12 / getBillingMonths(contract.billingPeriod));
 }
 
@@ -175,10 +185,15 @@ export function addMonthsUtc(date: Date, months: number): Date {
   return new Date(Date.UTC(year, month, Math.min(day, lastDay)));
 }
 
-export type InvoiceStatus = { tone: "none" | "ok" | "soon" | "due"; label: string; days: number | null };
+export type InvoiceStatus = { tone: "none" | "once" | "ok" | "soon" | "due"; label: string; days: number | null };
 
-export function getInvoiceStatus(nextInvoiceAt: Date | null | undefined): InvoiceStatus {
-  if (!nextInvoiceAt) return { tone: "none", label: "Geen factuurdatum", days: null };
+export function getInvoiceStatus(nextInvoiceAt: Date | null | undefined, period?: string): InvoiceStatus {
+  if (!nextInvoiceAt) {
+    // Eenmalig vooraf betaald zonder factuurdatum: niets op te volgen, dus geen waarschuwing.
+    return period === "ONCE"
+      ? { tone: "once", label: "Eenmalig vooraf", days: null }
+      : { tone: "none", label: "Geen factuurdatum", days: null };
+  }
 
   const today = dateFromInput(todayBrussels()) as Date;
   const days = Math.round((nextInvoiceAt.getTime() - today.getTime()) / 86_400_000);

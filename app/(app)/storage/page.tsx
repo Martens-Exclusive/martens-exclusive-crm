@@ -9,7 +9,7 @@ import {
   formatTirePressure,
   getBatteryStatus,
   getAnnualRevenueCents,
-  getBillingLabel,
+  getBillingDescription,
   getInvoiceAmountCents,
   getInvoiceStatus,
   getPlanLabel,
@@ -217,7 +217,7 @@ export default async function StoragePage({
 function ContractRow({ contract, showBattery }: { contract: Contract; showBattery: boolean }) {
   const battery = getBatteryStatus(contract.batteryCheckedAt);
   const tires = getTireStatus(contract.tiresCheckedAt);
-  const invoice = getInvoiceStatus(contract.nextInvoiceAt);
+  const invoice = getInvoiceStatus(contract.nextInvoiceAt, contract.billingPeriod);
   const cell = "bg-white px-3 py-3 align-top first:rounded-l-2xl last:rounded-r-2xl";
 
   return (
@@ -239,7 +239,7 @@ function ContractRow({ contract, showBattery }: { contract: Contract; showBatter
       <td className={cell}>
         <p className="font-semibold text-black">{getPlanLabel(contract.plan)}</p>
         <p className="mt-1 whitespace-nowrap text-xs text-black/50">{formatCurrencyFromCents(contract.monthlyPriceCents)} per maand</p>
-        <p className="mt-0.5 whitespace-nowrap text-xs text-black/50">{getBillingLabel(contract.billingPeriod)} gefactureerd</p>
+        <p className="mt-0.5 whitespace-nowrap text-xs text-black/50">{getBillingDescription(contract.billingPeriod)}</p>
       </td>
       {showBattery ? (
         <td className={cell}>
@@ -311,12 +311,14 @@ function ContractRow({ contract, showBattery }: { contract: Contract; showBatter
             <p className="whitespace-nowrap text-xs text-black/50">
               {formatCurrencyFromCents(getInvoiceAmountCents(contract.monthlyPriceCents, contract.billingPeriod, contract.invoiceAmountCents))}
             </p>
-            <form action={markInvoiced}>
-              <input type="hidden" name="contractId" value={contract.id} />
-              <button type="submit" className="text-xs font-semibold text-black/60 underline underline-offset-4 hover:text-black">
-                Gefactureerd
-              </button>
-            </form>
+            {contract.billingPeriod === "ONCE" && !contract.nextInvoiceAt ? null : (
+              <form action={markInvoiced}>
+                <input type="hidden" name="contractId" value={contract.id} />
+                <button type="submit" className="text-xs font-semibold text-black/60 underline underline-offset-4 hover:text-black">
+                  Gefactureerd
+                </button>
+              </form>
+            )}
           </div>
         </td>
       ) : null}
@@ -339,7 +341,7 @@ const cardButton =
 function ContractCard({ contract, showActive }: { contract: Contract; showActive: boolean }) {
   const battery = getBatteryStatus(contract.batteryCheckedAt);
   const tires = getTireStatus(contract.tiresCheckedAt);
-  const invoice = getInvoiceStatus(contract.nextInvoiceAt);
+  const invoice = getInvoiceStatus(contract.nextInvoiceAt, contract.billingPeriod);
   const checks = hasChecks(contract.plan);
   const pressure = formatTirePressure(contract.tirePressureFrontBar, contract.tirePressureRearBar);
 
@@ -367,7 +369,7 @@ function ContractCard({ contract, showActive }: { contract: Contract; showActive
         <p className="mt-0.5 text-xs text-black/50">
           {contract.spot ? `Plaats ${contract.spot} · ` : ""}
           {formatCurrencyFromCents(contract.monthlyPriceCents)} per maand ·{" "}
-          {getBillingLabel(contract.billingPeriod).toLowerCase()} gefactureerd
+          {getBillingDescription(contract.billingPeriod).toLowerCase()}
         </p>
       </div>
 
@@ -441,12 +443,14 @@ function ContractCard({ contract, showActive }: { contract: Contract; showActive
               getInvoiceAmountCents(contract.monthlyPriceCents, contract.billingPeriod, contract.invoiceAmountCents)
             )}
           </span>
-          <form action={markInvoiced} className="ml-auto">
-            <input type="hidden" name="contractId" value={contract.id} />
-            <button type="submit" className={cardButton}>
-              Gefactureerd
-            </button>
-          </form>
+          {contract.billingPeriod === "ONCE" && !contract.nextInvoiceAt ? null : (
+            <form action={markInvoiced} className="ml-auto">
+              <input type="hidden" name="contractId" value={contract.id} />
+              <button type="submit" className={cardButton}>
+                Gefactureerd
+              </button>
+            </form>
+          )}
         </div>
       ) : null}
 
@@ -466,7 +470,7 @@ function InvoicePill({ status }: { status: ReturnType<typeof getInvoiceStatus> }
       ? "bg-red-50 text-red-700"
       : status.tone === "soon"
         ? "bg-amber-50 text-amber-700"
-        : status.tone === "ok"
+        : status.tone === "ok" || status.tone === "once"
           ? "bg-black/5 text-black/70"
           : "bg-amber-50 text-amber-700";
 

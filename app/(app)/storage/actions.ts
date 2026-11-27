@@ -33,7 +33,7 @@ const storageSchema = z.object({
   email: optional(200),
   plan: z.enum(STORAGE_PLAN_VALUES, { message: "Kies een pakket." }),
   monthlyPrice: z.preprocess(clean, z.string()),
-  billingPeriod: z.enum(BILLING_PERIOD_VALUES, { message: "Kies maandelijks of jaarlijks." }),
+  billingPeriod: z.enum(BILLING_PERIOD_VALUES, { message: "Kies maandelijks, jaarlijks of eenmalig." }),
   nextInvoiceAt: z.preprocess(clean, z.string()),
   invoiceAmount: z.preprocess(clean, z.string()),
   vehicleLabel: optional(200),
@@ -67,12 +67,12 @@ export async function saveStorageContract(
     return { message: "Geef een geldig bedrag per maand." };
   }
 
-  // Eigen bedrag per factuur: enkel bij jaarlijks; leeg = automatisch (11 × maandbedrag).
-  const invoiceAmountCents =
-    input.billingPeriod === "YEARLY" && input.invoiceAmount !== "" ? parseEuroToCents(input.invoiceAmount) : null;
+  // Eigen bedrag per factuur: bij jaarlijks (leeg = 11 × maandbedrag) en bij eenmalig (het totaalbedrag).
+  const customAmount = input.billingPeriod === "YEARLY" || input.billingPeriod === "ONCE";
+  const invoiceAmountCents = customAmount && input.invoiceAmount !== "" ? parseEuroToCents(input.invoiceAmount) : null;
 
-  if (input.billingPeriod === "YEARLY" && input.invoiceAmount !== "" && invoiceAmountCents === null) {
-    return { message: "Geef een geldig jaarbedrag." };
+  if (customAmount && input.invoiceAmount !== "" && invoiceAmountCents === null) {
+    return { message: "Geef een geldig bedrag voor de factuur." };
   }
 
   const tirePressureFrontBar = parseBar(input.tirePressureFront);
@@ -112,7 +112,11 @@ export async function saveStorageContract(
         : (
             await tx.storageContract.create({
               // Nieuwe klant zonder ingevulde factuurdatum: eerste factuur op de startdatum.
-              data: { ...data, nextInvoiceAt: data.nextInvoiceAt ?? data.startDate },
+              // Bij eenmalig vooraf blijft de datum leeg (geen herinnering) tenzij je er zelf een invult.
+              data: {
+                ...data,
+                nextInvoiceAt: data.nextInvoiceAt ?? (input.billingPeriod === "ONCE" ? null : data.startDate)
+              },
               select: { id: true }
             })
           ).id;
@@ -144,6 +148,7 @@ export async function setPresence(formData: FormData) {
 }
 
 // Factuur gemaakt: "volgende factuur" schuift één periode (maand of jaar) op.
+// Eenmalig vooraf: de datum wordt leeggemaakt, er komt geen volgende herinnering.
 export async function markInvoiced(formData: FormData) {
   await requireUser();
 
@@ -152,6 +157,13 @@ export async function markInvoiced(formData: FormData) {
 
   const contract = await prisma.storageContract.findUnique({ where: { id: contractId } });
   if (!contract) return;
+
+  if (contract.billingPeriod === "ONCE") {
+    await prisma.storageContract.update({ where: { id: contractId }, data: { nextInvoiceAt: null } });
+    revalidatePath("/storage");
+    revalidatePath("/dashboard");
+    return;
+  }
 
   const months = getBillingMonths(contract.billingPeriod);
   const base = contract.nextInvoiceAt ?? dateFromInput(todayBrussels());

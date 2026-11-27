@@ -25,9 +25,9 @@ export type StorageFormValues = {
   isPresent: boolean;
   plan: string;
   monthlyPrice: string; // in euro, bv. "200"
-  billingPeriod: string; // MONTHLY | YEARLY
+  billingPeriod: string; // MONTHLY | YEARLY | ONCE
   nextInvoiceAt: string; // YYYY-MM-DD
-  invoiceAmount: string; // eigen jaarbedrag in euro, leeg = automatisch
+  invoiceAmount: string; // eigen bedrag per factuur in euro (jaar of eenmalig), leeg = automatisch
   vehicleLabel: string;
   chassisNumber: string;
   spot: string;
@@ -76,10 +76,21 @@ export function StorageForm({ contract }: { contract?: StorageFormValues }) {
     ? formatCurrencyFromCents(getInvoiceAmountCents(Math.round(monthlyNumber * 100), billing))
     : "";
   const customNumber = Number(invoiceAmount.replace(",", "."));
+  // Hulp bij eenmalig: aantal maanden × maandbedrag vult het totaalbedrag in (wordt zelf niet bewaard).
+  const [months, setMonths] = useState("");
   const shownAmount =
-    billing === "YEARLY" && invoiceAmount.trim() !== "" && Number.isFinite(customNumber)
+    (billing === "YEARLY" || billing === "ONCE") && invoiceAmount.trim() !== "" && Number.isFinite(customNumber)
       ? formatCurrencyFromCents(Math.round(customNumber * 100))
       : autoAmount;
+
+  function handleMonthsChange(value: string) {
+    setMonths(value);
+    const count = Number(value.replace(",", "."));
+
+    if (Number.isFinite(count) && count > 0 && Number.isFinite(monthlyNumber)) {
+      setInvoiceAmount(String(Math.round(monthlyNumber * count * 100) / 100).replace(".", ","));
+    }
+  }
 
   // Wijzigt het pakket, dan volgt de maandprijs mee zolang je die niet zelf aanpaste.
   function handlePlanChange(nextPlan: string) {
@@ -176,6 +187,28 @@ export function StorageForm({ contract }: { contract?: StorageFormValues }) {
                 Leeg = 11 × maandbedrag (1 maand gratis): {autoAmount}
               </span>
             </FormField>
+          ) : billing === "ONCE" ? (
+            <FormField label="Totaalbedrag eenmalig (€)">
+              <Input
+                name="invoiceAmount"
+                inputMode="decimal"
+                value={invoiceAmount}
+                onChange={(event) => setInvoiceAmount(event.target.value)}
+                placeholder={autoAmount.replace(/[^\d,.]/g, "").replace(/\.(?=\d{3})/g, "")}
+              />
+              <div className="flex items-center gap-2 text-xs text-black/50">
+                <span>of aantal maanden:</span>
+                <input
+                  inputMode="numeric"
+                  value={months}
+                  onChange={(event) => handleMonthsChange(event.target.value)}
+                  placeholder="3"
+                  aria-label="Aantal maanden"
+                  className="w-16 rounded-lg border border-black/10 bg-white px-2 py-1 text-sm text-black outline-none focus:border-black"
+                />
+                <span>× maandbedrag</span>
+              </div>
+            </FormField>
           ) : (
             <FormField label="Bedrag per factuur">
               <div className="rounded-xl border border-black/10 bg-hover px-4 py-3 text-sm font-semibold text-black">
@@ -183,13 +216,20 @@ export function StorageForm({ contract }: { contract?: StorageFormValues }) {
               </div>
             </FormField>
           )}
-          <FormField label="Volgende factuur op">
+          <FormField label={billing === "ONCE" ? "Factuur op (optioneel)" : "Volgende factuur op"}>
             <Input name="nextInvoiceAt" type="date" defaultValue={values.nextInvoiceAt} />
           </FormField>
-          <p className="self-end pb-3 text-xs text-black/50">
-            Leeg laten = eerste factuur op de startdatum. Met &quot;Gefactureerd&quot; in de lijst schuift
-            de datum zelf een maand of jaar op.
-          </p>
+          {billing === "ONCE" ? (
+            <p className="self-end pb-3 text-xs text-black/50">
+              Leeg laten = geen herinnering. Vul een datum in als je nog een factuur moet maken: met
+              &quot;Gefactureerd&quot; in de lijst verdwijnt die herinnering.
+            </p>
+          ) : (
+            <p className="self-end pb-3 text-xs text-black/50">
+              Leeg laten = eerste factuur op de startdatum. Met &quot;Gefactureerd&quot; in de lijst schuift
+              de datum zelf een maand of jaar op.
+            </p>
+          )}
         </div>
       </div>
 
