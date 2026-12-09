@@ -81,6 +81,9 @@ const updateLeadDetailsSchema = z.object({
   country: optionalText
 });
 
+// Vanuit deze fases schuift een lead vanzelf naar "Afspraak ingepland" zodra je een afspraak plant.
+const AUTO_APPOINTMENT_FROM_STATUSES: string[] = ["NEW", "CONTACT_ATTEMPTED", "CONTACTED", "QUALIFIED", "NURTURE"];
+
 const createAppointmentSchema = z.object({
   leadId: z.string().trim().min(1),
   type: z.enum(["SHOWROOM_VISIT", "TEST_DRIVE", "PHONE_CALL", "DELIVERY"]),
@@ -1064,7 +1067,8 @@ export async function createAppointment(
     where: { id: parsedAppointment.data.leadId },
     select: {
       id: true,
-      assignedUserId: true
+      assignedUserId: true,
+      status: true
     }
   });
 
@@ -1123,6 +1127,24 @@ export async function createAppointment(
     }
   });
 
+  // Een afspraak plannen zet de lead automatisch in de fase "Afspraak ingepland", maar enkel vanuit
+  // een vroege fase. Zit de lead al verder (showroom bezocht, offerte, ...), dan blijft die fase staan.
+  if (AUTO_APPOINTMENT_FROM_STATUSES.includes(existingLead.status)) {
+    await prisma.lead.update({
+      where: { id: existingLead.id },
+      data: {
+        status: "APPOINTMENT_SCHEDULED",
+        statusHistory: {
+          create: {
+            fromStatus: existingLead.status,
+            toStatus: "APPOINTMENT_SCHEDULED",
+            changedByUserId: currentUser.id
+          }
+        }
+      }
+    });
+  }
+
   await prisma.activity.create({
     data: {
       leadId: existingLead.id,
@@ -1138,6 +1160,9 @@ export async function createAppointment(
 
   revalidatePath(`/leads/${existingLead.id}`);
   revalidatePath("/appointments");
+  revalidatePath("/leads");
+  revalidatePath("/leads/pipeline");
+  revalidatePath("/dashboard");
 
   return {
     message: "Afspraak opgeslagen.",

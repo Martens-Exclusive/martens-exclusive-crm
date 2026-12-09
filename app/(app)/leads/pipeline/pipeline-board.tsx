@@ -20,6 +20,8 @@ export type BoardLead = {
   overdueDays: number | null;
   // Eerstvolgende open taak, bv. "Terugbellen".
   nextTask: NextTask | null;
+  // Eerstvolgende geplande afspraak, bv. "Showroombezoek · za 12 dec, 11:30". past = al voorbij maar nog niet afgerond.
+  appointment: { label: string; past: boolean } | null;
   // Wanneer de lead binnenkwam, bv. "12 nov · 27 dagen geleden".
   createdLabel: string;
   // Tijdstip (ms) van binnenkomst, enkel om te sorteren.
@@ -184,6 +186,19 @@ export function PipelineBoard({ columns, leads: initialLeads }: PipelineBoardPro
                           {lead.vehicle ?? "Geen wagen"}
                         </p>
 
+                        {lead.appointment ? (
+                          <p
+                            className={`mt-2.5 rounded-xl px-2.5 py-1.5 text-xs font-bold leading-4 ${
+                              lead.appointment.past ? "bg-red-50 text-red-700" : "bg-cyan-50 text-cyan-800"
+                            }`}
+                          >
+                            <span className="block text-[10px] font-bold uppercase tracking-[0.12em] opacity-70">
+                              {lead.appointment.past ? "Afspraak voorbij, nog afronden" : "Afspraak"}
+                            </span>
+                            {lead.appointment.label}
+                          </p>
+                        ) : null}
+
                         <TaskLine lead={lead} />
 
                         <p className="mt-2 text-[11px] text-black/40">Binnengekomen {lead.createdLabel}</p>
@@ -227,6 +242,11 @@ function TaskLine({ lead }: { lead: BoardLead }) {
   const task = lead.nextTask;
 
   if (!task) {
+    // Een geplande afspraak telt als "iets gepland": dan tonen we de waarschuwing "Geen taak gepland" niet.
+    if (lead.appointment && !lead.followUpLabel) {
+      return null;
+    }
+
     const late = lead.overdueDays !== null;
 
     return (

@@ -22,6 +22,22 @@ const followUpFormatter = new Intl.DateTimeFormat("nl-BE", {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// Afspraken worden net als taken opgeslagen zoals ze getypt zijn ("muurklok").
+const appointmentFormatter = new Intl.DateTimeFormat("nl-BE", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit"
+});
+
+const appointmentTypeLabels: Record<string, string> = {
+  SHOWROOM_VISIT: "Showroombezoek",
+  TEST_DRIVE: "Testrit",
+  PHONE_CALL: "Telefoongesprek",
+  DELIVERY: "Levering"
+};
+
 const createdDayFormatter = new Intl.DateTimeFormat("nl-BE", {
   day: "numeric",
   month: "short",
@@ -71,6 +87,12 @@ export default async function LeadPipelinePage({
         where: { status: "OPEN" },
         orderBy: { dueAt: "asc" },
         select: { id: true, title: true, dueAt: true }
+      },
+      appointments: {
+        where: { status: "SCHEDULED" },
+        orderBy: { scheduledAt: "asc" },
+        take: 1,
+        select: { id: true, type: true, scheduledAt: true }
       }
     },
     orderBy: [{ nextFollowUpAt: "asc" }, { createdAt: "desc" }]
@@ -84,7 +106,7 @@ export default async function LeadPipelinePage({
       ? lead.tasks[0].dueAt < now
       : lead.nextFollowUpAt !== null && lead.nextFollowUpAt < now;
   const hasNothingPlanned = (lead: (typeof leads)[number]) =>
-    lead.tasks.length === 0 && lead.nextFollowUpAt === null;
+    lead.tasks.length === 0 && lead.nextFollowUpAt === null && lead.appointments.length === 0;
   const isHot = (lead: (typeof leads)[number]) =>
     lead.priority === "HOT" || lead.priority === "HIGH";
 
@@ -113,6 +135,12 @@ export default async function LeadPipelinePage({
       ? Math.floor((now.getTime() - (lead.tasks[0]?.dueAt ?? lead.nextFollowUpAt ?? now).getTime()) / DAY_MS)
       : null,
     nextTask: getNextTask(lead.tasks, now),
+    appointment: lead.appointments[0]
+      ? {
+          label: `${appointmentTypeLabels[lead.appointments[0].type] ?? "Afspraak"} · ${appointmentFormatter.format(lead.appointments[0].scheduledAt)}`,
+          past: lead.appointments[0].scheduledAt < now
+        }
+      : null,
     createdLabel: formatCreated(lead.createdAt),
     createdAt: lead.createdAt.getTime()
   }));
