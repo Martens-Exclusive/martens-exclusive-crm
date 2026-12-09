@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { completeTask } from "../actions";
+import { completeTask, markNotReached } from "../actions";
 import { createQuote, duplicateAsOrder } from "./quotes/actions";
 import { DeleteQuoteButton } from "./quotes/delete-quote-button";
 
@@ -21,6 +21,7 @@ import { ensureLeadSources } from "@/lib/lead-sources";
 import { prisma } from "@/lib/prisma";
 import { buildTimeline } from "@/lib/activity-timeline";
 import { getNextTask, toDateTimeInput, wallClockNow } from "@/lib/lead-tasks";
+import { MAX_CALL_ATTEMPTS, getNotReachedMessage, isCallAttemptStatus } from "@/lib/call-attempts";
 import { getAppointmentVehicleLabel, getLeadVehicleLabel } from "@/lib/appointment-calendar";
 import { getRequestOrigin } from "@/lib/request-origin";
 
@@ -35,6 +36,7 @@ import { CreateAppointmentForm } from "./create-appointment-form";
 import { ActivityTimeline } from "./activity-timeline";
 import { FicheActions, type FichePanel } from "./fiche-actions";
 import { EditAppointmentForm } from "./edit-appointment-form";
+import { CopyMessageButton } from "./copy-message-button";
 import { CreateTaskForm } from "./create-task-form";
 import { EditTaskForm } from "./edit-task-form";
 import { DeleteLeadButton } from "./delete-lead-button";
@@ -150,6 +152,11 @@ export default async function LeadDetailPage({
     clockNow
   );
   const isClosedLead = ["WON", "LOST"].includes(lead.status);
+  // "Niet bereikt" tonen zolang de lead nog niet aan de lijn is geweest.
+  const canMarkNotReached = isCallAttemptStatus(lead.status);
+  const notReachedVehicle = lead.primaryVehicle
+    ? `${lead.primaryVehicle.brand} ${lead.primaryVehicle.model}`
+    : [lead.interestedBrand, lead.interestedModel].filter(Boolean).join(" ");
 
   const completedTasks = lead.tasks.filter((task) => task.status === "COMPLETED");
 
@@ -304,19 +311,51 @@ export default async function LeadDetailPage({
                     Geen taak gepland. Voeg een taak toe, bv. terugbellen of offerte opvolgen.
                   </p>
                 )}
+
+                {canMarkNotReached && lead.callAttempts > 0 ? (
+                  <p className="mt-1 text-xs font-semibold text-amber-700">
+                    Niet bereikt: {lead.callAttempts} van {MAX_CALL_ATTEMPTS} pogingen. Na poging {MAX_CALL_ATTEMPTS} gaat
+                    de lead naar Verloren.
+                  </p>
+                ) : null}
               </div>
 
-              {nextTask ? (
-                <form action={completeTask}>
-                  <input type="hidden" name="taskId" value={nextTask.id} />
-                  <button
-                    type="submit"
-                    className="rounded-2xl border border-black/15 bg-white px-4 py-2 text-sm font-semibold text-black transition hover:bg-hover"
-                  >
-                    Afgewerkt
-                  </button>
-                </form>
-              ) : null}
+              <div className="flex flex-wrap items-center gap-2">
+                {canMarkNotReached ? (
+                  <form action={markNotReached}>
+                    <input type="hidden" name="leadId" value={lead.id} />
+                    {nextTask ? <input type="hidden" name="taskId" value={nextTask.id} /> : null}
+                    <button
+                      type="submit"
+                      className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-800 transition hover:bg-amber-100"
+                    >
+                      Niet bereikt
+                    </button>
+                  </form>
+                ) : null}
+
+                {canMarkNotReached && lead.callAttempts >= 1 ? (
+                  <CopyMessageButton
+                    message={getNotReachedMessage({
+                      firstName: lead.firstName,
+                      vehicle: notReachedVehicle,
+                      sender: lead.assignedUser?.firstName
+                    })}
+                  />
+                ) : null}
+
+                {nextTask ? (
+                  <form action={completeTask}>
+                    <input type="hidden" name="taskId" value={nextTask.id} />
+                    <button
+                      type="submit"
+                      className="rounded-2xl border border-black/15 bg-white px-4 py-2 text-sm font-semibold text-black transition hover:bg-hover"
+                    >
+                      Afgewerkt
+                    </button>
+                  </form>
+                ) : null}
+              </div>
             </div>
           ) : null}
 

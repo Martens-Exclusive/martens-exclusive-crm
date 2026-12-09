@@ -141,6 +141,7 @@ export default async function LeadPipelinePage({
           past: lead.appointments[0].scheduledAt < now
         }
       : null,
+    callAttempts: lead.callAttempts,
     createdLabel: formatCreated(lead.createdAt),
     createdAt: lead.createdAt.getTime()
   }));

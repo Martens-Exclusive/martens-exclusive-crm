@@ -14,6 +14,14 @@ import {
   readNeedsAnalysisFromForm
 } from "@/lib/needs-analysis";
 import { readProfileFromForm } from "@/lib/needs-profile";
+import {
+  MAX_CALL_ATTEMPTS,
+  getAttemptTaskTitle,
+  getNextAttemptDueAt,
+  hasAttemptsLeft,
+  isCallAttemptStatus
+} from "@/lib/call-attempts";
+import { wallClockNow } from "@/lib/lead-tasks";
 import { prisma } from "@/lib/prisma";
 
 const optionalText = z
@@ -495,6 +503,7 @@ export async function updateLead(_: UpdateLeadState, formData: FormData) {
     where: { id: existingLead.id },
     data: {
       status: parsedLead.data.status,
+      callAttempts: isCallAttemptStatus(parsedLead.data.status) ? undefined : 0,
       internalNotes: nextInternalNotes,
       nextFollowUpAt,
       lostNotes: nextLostNotes,
@@ -579,6 +588,8 @@ export async function moveLeadStatus(
     where: { id: lead.id },
     data: {
       status,
+      // Staat de lead voorbij "contact geprobeerd", dan is hij aan de lijn geweest: de teller begint opnieuw.
+      callAttempts: isCallAttemptStatus(status) ? undefined : 0,
       statusHistory: {
         create: {
           fromStatus: lead.status,
@@ -1134,6 +1145,7 @@ export async function createAppointment(
       where: { id: existingLead.id },
       data: {
         status: "APPOINTMENT_SCHEDULED",
+        callAttempts: 0,
         statusHistory: {
           create: {
             fromStatus: existingLead.status,
@@ -1727,6 +1739,140 @@ export async function completeFollowUp(formData: FormData) {
   revalidatePath("/dashboard");
   revalidatePath("/leads");
   revalidatePath(`/leads/${existingLead.id}`);
+}
+
+// "Niet bereikt": de klant nam niet op. De huidige belpoging wordt afgesloten, de volgende wordt
+// automatisch ingepland (elke werkdag, op een wisselend uur) en de teller loopt op. Na de laatste
+// poging gaat de lead naar Verloren. Opvolging bij leads die je niet aan de lijn krijgt.
+export async function markNotReached(formData: FormData) {
+  const currentUser = await requireUser();
+
+  const leadId = formData.get("leadId");
+  const taskId = formData.get("taskId");
+
+  if (typeof leadId !== "string" || leadId.length === 0) {
+    return;
+  }
+
+  const lead = await prisma.lead.findUnique({
+    where: { id: leadId },
+    select: { id: true, status: true, callAttempts: true, assignedUserId: true }
+  });
+
+  if (!lead || lead.status === "WON" || lead.status === "LOST") {
+    return;
+  }
+
+  const failedAttempts = lead.callAttempts + 1;
+  const now = new Date();
+
+  // De taak waarvoor je net belde, is afgehandeld. Zonder meegegeven taak sluiten we de eerstvolgende open taak.
+  const openTask =
+    typeof taskId === "string" && taskId.length > 0
+      ? await prisma.task.findFirst({ where: { id: taskId, leadId: lead.id, status: "OPEN" }, select: { id: true } })
+      : await prisma.task.findFirst({
+          where: { leadId: lead.id, status: "OPEN" },
+          orderBy: { dueAt: "asc" },
+          select: { id: true }
+        });
+
+  if (openTask) {
+    await prisma.task.update({
+      where: { id: openTask.id },
+      data: { status: "COMPLETED", completedAt: now }
+    });
+  }
+
+  const statusChange = lead.status === "NEW" ? "CONTACT_ATTEMPTED" : lead.status;
+
+  if (!hasAttemptsLeft(failedAttempts)) {
+    // Laatste poging mislukt: lead sluit zichzelf af, met de reden erbij zodat je ze altijd kan terugvinden.
+    const reason = `Niet bereikt (${MAX_CALL_ATTEMPTS} pogingen)`;
+
+    await prisma.lead.update({
+      where: { id: lead.id },
+      data: {
+        status: "LOST",
+        callAttempts: failedAttempts,
+        lostAt: now,
+        lostNotes: reason,
+        statusHistory: {
+          create: { fromStatus: lead.status, toStatus: "LOST", changedByUserId: currentUser.id }
+        },
+        activities: {
+          create: [
+            {
+              type: "NOTE",
+              summary: `Niet bereikt (poging ${failedAttempts} van ${MAX_CALL_ATTEMPTS})`,
+              details: "Laatste poging. De lead is niet bereikt.",
+              occurredAt: now,
+              userId: currentUser.id
+            },
+            {
+              type: "STATUS_CHANGE",
+              summary: "Status gewijzigd",
+              details: `Status gewijzigd naar LOST. Reden: ${reason}`,
+              occurredAt: now,
+              userId: currentUser.id
+            }
+          ]
+        }
+      }
+    });
+
+    // Eventuele andere open taken van deze lead zijn nu overbodig.
+    await prisma.task.updateMany({
+      where: { leadId: lead.id, status: "OPEN" },
+      data: { status: "COMPLETED", completedAt: now }
+    });
+
+    await syncLeadFollowUp(lead.id);
+    revalidatePath(`/leads/${lead.id}`);
+    revalidatePath("/tasks");
+    revalidatePath("/customers");
+    return;
+  }
+
+  const nextAttempt = failedAttempts + 1;
+  const dueAt = getNextAttemptDueAt(failedAttempts, wallClockNow(now));
+
+  await prisma.lead.update({
+    where: { id: lead.id },
+    data: {
+      status: statusChange,
+      callAttempts: failedAttempts,
+      statusHistory:
+        statusChange !== lead.status
+          ? { create: { fromStatus: lead.status, toStatus: statusChange, changedByUserId: currentUser.id } }
+          : undefined,
+      activities: {
+        create: {
+          type: "NOTE",
+          summary: `Niet bereikt (poging ${failedAttempts} van ${MAX_CALL_ATTEMPTS})`,
+          details: `Volgende poging ingepland: ${getAttemptTaskTitle(nextAttempt)}.`,
+          occurredAt: now,
+          userId: currentUser.id
+        }
+      }
+    }
+  });
+
+  await prisma.task.create({
+    data: {
+      leadId: lead.id,
+      assignedUserId: lead.assignedUserId ?? currentUser.id,
+      createdByUserId: currentUser.id,
+      taskType: "FOLLOW_UP",
+      title: getAttemptTaskTitle(nextAttempt),
+      dueAt,
+      status: "OPEN"
+    }
+  });
+
+  await syncLeadFollowUp(lead.id);
+
+  revalidatePath(`/leads/${lead.id}`);
+  revalidatePath("/tasks");
 }
 
 export async function completeTask(formData: FormData) {

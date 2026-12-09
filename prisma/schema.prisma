@@ -117,6 +117,7 @@ model Lead {
   customerMessage        String?
   internalNotes          String?
   nextFollowUpAt         DateTime?
+  callAttempts           Int                     @default(0) // aantal keer "niet bereikt" sinds de laatste keer dat de lead aan de lijn was
   lastContactedAt        DateTime?
   lostReasonId           String?
   lostNotes              String?

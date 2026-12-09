@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 
+import { MAX_CALL_ATTEMPTS, isCallAttemptStatus } from "@/lib/call-attempts";
 import type { NextTask } from "@/lib/lead-tasks";
 import { moveLeadStatus } from "../actions";
 
@@ -22,6 +23,8 @@ export type BoardLead = {
   nextTask: NextTask | null;
   // Eerstvolgende geplande afspraak, bv. "Showroombezoek · za 12 dec, 11:30". past = al voorbij maar nog niet afgerond.
   appointment: { label: string; past: boolean } | null;
+  // Aantal keer "niet bereikt" sinds de laatste keer dat de lead aan de lijn was.
+  callAttempts: number;
   // Wanneer de lead binnenkwam, bv. "12 nov · 27 dagen geleden".
   createdLabel: string;
   // Tijdstip (ms) van binnenkomst, enkel om te sorteren.
@@ -200,6 +203,12 @@ export function PipelineBoard({ columns, leads: initialLeads }: PipelineBoardPro
                         ) : null}
 
                         <TaskLine lead={lead} />
+
+                        {lead.callAttempts > 0 && isCallAttemptStatus(lead.status) ? (
+                          <p className="mt-2 text-[11px] font-semibold text-amber-700">
+                            Niet bereikt · {lead.callAttempts} van {MAX_CALL_ATTEMPTS} pogingen
+                          </p>
+                        ) : null}
 
                         <p className="mt-2 text-[11px] text-black/40">Binnengekomen {lead.createdLabel}</p>
                       </Link>
