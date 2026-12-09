@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 
+import { formatPhone, normalizePhoneKey } from "@/lib/phone";
 import { leadPriorityLabels, leadStatusLabels, type LeadPriority, type LeadStatus } from "@/lib/lead-status";
 
 export type LeadListFilters = {
@@ -22,6 +23,13 @@ function phoneSearchVariants(word: string): string[] {
   if (digits.length >= 4) {
     variants.add(digits);
     variants.add(digits.replace(/^(0032|32|0)/, ""));
+
+    // Nummers staan opgeslagen als "+32 484 42 79 08": zoek dus ook op die schrijfwijze.
+    if (normalizePhoneKey(word)) {
+      const formatted = formatPhone(word);
+
+      if (formatted) variants.add(formatted);
+    }
   }
 
   return [...variants].filter(Boolean);

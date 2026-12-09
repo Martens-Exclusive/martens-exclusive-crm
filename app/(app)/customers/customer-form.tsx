@@ -127,7 +127,7 @@ export function CustomerForm({ customer }: { customer?: CustomerFormValues }) {
             <Input name="email2" type="email" defaultValue={values.email2} />
           </FormField>
           <FormField label="Gsm">
-            <Input name="phone" defaultValue={values.phone} placeholder="0474 12 34 56" />
+            <Input name="phone" defaultValue={values.phone} placeholder="+32 474 12 34 56" />
           </FormField>
           <FormField label="Tweede telefoon">
             <Input name="phone2" defaultValue={values.phone2} />

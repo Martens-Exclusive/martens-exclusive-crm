@@ -1,3 +1,5 @@
+import { formatPhone } from "./phone";
+
 // Leest een geplakte lead-mail (website, AutoScout24, Views/Meta, later ook 2dehands en Gocar)
 // en haalt er de gegevens uit die in het leadformulier passen.
 // Pure functies zonder database of React, zodat de latere automatische mailkoppeling dezelfde code kan gebruiken.
@@ -120,21 +122,14 @@ export function splitBrandModel(text: string) {
 }
 
 export function normalizePhone(raw: string) {
+  // Enkel cijfers en plusteken, daarna in de uniforme schrijfwijze: "+32 484 42 79 08".
   const compact = raw.replace(/[^\d+]/g, "");
 
   if (!compact) {
     return "";
   }
 
-  let digits = compact;
-
-  if (digits.startsWith("00")) {
-    digits = `+${digits.slice(2)}`;
-  } else if (digits.startsWith("0") && digits.length >= 9) {
-    digits = `+32${digits.slice(1)}`;
-  }
-
-  return digits;
+  return formatPhone(compact) ?? compact;
 }
 
 function cleanLines(text: string) {

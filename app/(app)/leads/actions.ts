@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { requireUser } from "@/lib/auth";
 import { linkLeadToCustomer } from "@/lib/customers";
+import { formatPhone } from "@/lib/phone";
 import { leadPriorities, leadStatusLabels, leadStatuses, type LeadStatus } from "@/lib/lead-status";
 import {
   hasNeedsAnalysisContent,
@@ -307,7 +308,7 @@ export async function createLead(_: CreateLeadState, formData: FormData) {
       data: {
         firstName: parsedLead.data.firstName,
         lastName: parsedLead.data.lastName,
-        phone: parsedLead.data.phone || null,
+        phone: formatPhone(parsedLead.data.phone) || null,
         email: parsedLead.data.email || null,
         street: parsedLead.data.street || null,
         houseNumber: parsedLead.data.houseNumber || null,
@@ -676,7 +677,7 @@ export async function updateLeadDetails(
       lastName: parsed.data.lastName,
       companyName: parsed.data.companyName || null,
       vatNumber: parsed.data.vatNumber || null,
-      phone: parsed.data.phone || null,
+      phone: formatPhone(parsed.data.phone) || null,
       email: parsed.data.email || null,
       street: parsed.data.street || null,
       houseNumber: parsed.data.houseNumber || null,

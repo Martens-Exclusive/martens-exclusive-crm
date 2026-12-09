@@ -37,9 +37,9 @@ function formatPhone(value) {
   if (!raw) return null;
   const key = normalizePhoneKey(raw);
   if (!key || /^(\+|00)(?!32)/.test(raw)) return raw;
-  if (/^04\d{8}$/.test(key)) return `${key.slice(0, 4)} ${key.slice(4, 6)} ${key.slice(6, 8)} ${key.slice(8)}`;
-  if (/^0[2349]\d{7}$/.test(key)) return `${key.slice(0, 2)} ${key.slice(2, 5)} ${key.slice(5, 7)} ${key.slice(7)}`;
-  if (/^0[1-9]\d{7}$/.test(key)) return `${key.slice(0, 3)} ${key.slice(3, 5)} ${key.slice(5, 7)} ${key.slice(7)}`;
+  if (/^04\d{8}$/.test(key)) return `+32 ${key.slice(1, 4)} ${key.slice(4, 6)} ${key.slice(6, 8)} ${key.slice(8)}`;
+  if (/^0[2349]\d{7}$/.test(key)) return `+32 ${key.slice(1, 2)} ${key.slice(2, 5)} ${key.slice(5, 7)} ${key.slice(7)}`;
+  if (/^0[1-9]\d{7}$/.test(key)) return `+32 ${key.slice(1, 3)} ${key.slice(3, 5)} ${key.slice(5, 7)} ${key.slice(7)}`;
   return raw;
 }
 

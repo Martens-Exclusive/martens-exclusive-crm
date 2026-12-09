@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { requireUser } from "@/lib/auth";
 import { linkStorageContractToCustomer } from "@/lib/customers";
+import { formatPhone } from "@/lib/phone";
 import { prisma } from "@/lib/prisma";
 import {
   BILLING_PERIOD_VALUES,
@@ -86,7 +87,7 @@ export async function saveStorageContract(
     isPresent: formData.get("isPresent") === "on",
     firstName: input.firstName,
     lastName: input.lastName,
-    phone: input.phone,
+    phone: formatPhone(input.phone) ?? input.phone,
     email: input.email,
     plan: input.plan,
     monthlyPriceCents,
