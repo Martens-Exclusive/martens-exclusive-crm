@@ -20,6 +20,7 @@ import {
   QUOTE_TYPE_LABELS,
   VEHICLE_SPECS
 } from "@/lib/quote-content";
+import { layoutEquipment } from "@/lib/quote-equipment-layout";
 import { pairSpecRows, parseEquipment, parseRemarks, vehicleSpecRows } from "@/lib/quote-view";
 import { TERMS } from "@/lib/quote-terms";
 
@@ -327,6 +328,17 @@ export function QuoteEditor({ initial }: { initial: QuoteEditorInitial }) {
       setPreviewHeight(pagesRef.current.scrollHeight * scale);
     }
   });
+
+  // De optielijst verdeelt zichzelf over meerdere bladen; daardoor verandert de hoogte van het voorbeeld.
+  useEffect(() => {
+    const pages = pagesRef.current;
+    if (!pages || typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver(() => setPreviewHeight(pages.scrollHeight * scale));
+    observer.observe(pages);
+
+    return () => observer.disconnect();
+  }, [scale]);
 
   const remarkParagraphs = useMemo(() => parseRemarks(q.remarks), [q.remarks]);
   const equipmentEntries = useMemo(() => parseEquipment(q.equipmentText), [q.equipmentText]);
@@ -917,18 +929,7 @@ function QuoteDocument({
       </div>
 
       {isOfferte && equipmentLines ? (
-        <div className={styles.pw}>
-          <div className={styles.page}>
-            <div className={styles.ph}>{t.uitrusting}</div>
-            <small>{q.vehicleTitle}</small>
-            <div className={`${styles.cols} ${styles.opt}`}>
-              {equipmentEntries.map((entry, i) =>
-                entry.kind === "category" ? <h5 key={i}>{entry.label}</h5> : <div key={i}>{entry.label}</div>
-              )}
-            </div>
-            <PageFoot />
-          </div>
-        </div>
+        <EquipmentPages entries={equipmentEntries} title={t.uitrusting} subtitle={q.vehicleTitle} />
       ) : null}
 
       {isOfferte && photoLines ? (
@@ -983,6 +984,109 @@ function KvGrid({ rows }: { rows: Array<[string, string, string?, string?]> }) {
         </Fragment>
       ))}
     </div>
+  );
+}
+
+// Maten van het voorbeeld in CSS-px (A4 = 794 × 1123): zo veel hoogte heeft één kolom op een blad.
+const EQUIPMENT_COLUMN_HEIGHT = 930;
+const EQUIPMENT_HEADING_HEIGHT = 19.5; // kop 9px × 1,5 regelhoogte + 6px ruimte eronder
+const EQUIPMENT_CATEGORY_GAP = 14;
+const EQUIPMENT_LINE_HEIGHT = 10.5 * 1.55;
+const EQUIPMENT_CHARS_PER_LINE = 62; // enkel voor de eerste schatting, daarna wordt echt gemeten
+
+// De optielijst over zoveel bladen als nodig, twee kolommen per blad. De hoogte van elke optie wordt
+// in een onzichtbare kolom gemeten (met het echte lettertype); tot dan geldt een schatting.
+function EquipmentPages({
+  entries,
+  title,
+  subtitle
+}: {
+  entries: ReturnType<typeof parseEquipment>;
+  title: string;
+  subtitle: string;
+}) {
+  const measureRef = useRef<HTMLDivElement>(null);
+  const [measured, setMeasured] = useState<Record<string, number>>({});
+
+  const labels = useMemo(
+    () => Array.from(new Set(entries.filter((entry) => entry.kind === "item").map((entry) => entry.label))),
+    [entries]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    function measure() {
+      const root = measureRef.current;
+      if (!root || cancelled) return;
+
+      const next: Record<string, number> = {};
+      root.querySelectorAll<HTMLElement>("[data-label]").forEach((element) => {
+        next[element.dataset.label ?? ""] = element.offsetHeight;
+      });
+
+      setMeasured((previous) => {
+        const keys = Object.keys(next);
+        const same = keys.length === Object.keys(previous).length && keys.every((key) => previous[key] === next[key]);
+        return same ? previous : next;
+      });
+    }
+
+    measure();
+    document.fonts?.ready.then(measure);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [labels]);
+
+  const pages = useMemo(
+    () =>
+      layoutEquipment(entries, {
+        columnHeight: EQUIPMENT_COLUMN_HEIGHT,
+        headingHeight: EQUIPMENT_HEADING_HEIGHT,
+        categoryGap: EQUIPMENT_CATEGORY_GAP,
+        itemHeight: (label) =>
+          measured[label] ?? Math.max(1, Math.ceil(label.length / EQUIPMENT_CHARS_PER_LINE)) * EQUIPMENT_LINE_HEIGHT
+      }),
+    [entries, measured]
+  );
+
+  return (
+    <>
+      {pages.map((columns, pageIndex) => (
+        <div key={pageIndex} className={styles.pw}>
+          <div className={styles.page}>
+            <div className={styles.ph}>{pages.length > 1 ? `${title} · ${pageIndex + 1}/${pages.length}` : title}</div>
+            <small>{subtitle}</small>
+            <div className={styles.eqGrid}>
+              {[0, 1].map((col) => (
+                <div key={col} className={styles.eqCol}>
+                  {(columns[col] ?? []).map((entry, i) =>
+                    entry.kind === "category" ? (
+                      <h5 key={i}>{entry.label}</h5>
+                    ) : (
+                      <div key={i} className={styles.it}>
+                        {entry.label}
+                      </div>
+                    )
+                  )}
+                </div>
+              ))}
+            </div>
+            <PageFoot />
+          </div>
+        </div>
+      ))}
+
+      <div ref={measureRef} className={`${styles.eqCol} ${styles.eqMeasure}`} aria-hidden="true">
+        {labels.map((label) => (
+          <div key={label} className={styles.it} data-label={label}>
+            {label}
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 

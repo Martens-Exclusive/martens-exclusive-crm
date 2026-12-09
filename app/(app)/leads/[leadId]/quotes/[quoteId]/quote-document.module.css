@@ -276,6 +276,48 @@
   left: 0;
   color: #7a7772;
 }
+/* Optielijst over meerdere bladen: twee kolommen per blad (de verdeling berekent quote-editor.tsx). */
+.eqGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 34px;
+  align-items: start;
+}
+.eqCol h5 {
+  font-size: 9px;
+  letter-spacing: 0.28em;
+  font-weight: 600;
+  margin: 14px 0 6px;
+}
+.eqCol h5:first-child {
+  margin-top: 0;
+}
+.eqCol .it {
+  font-size: 10.5px;
+  padding-left: 12px;
+  position: relative;
+  line-height: 1.55;
+}
+.eqCol .it::before {
+  content: "\2013";
+  position: absolute;
+  left: 0;
+  color: #7a7772;
+}
+/* Onzichtbare kolom waarin de hoogte van elke optie gemeten wordt (breedte = één kolom). */
+.eqMeasure {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 342px;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  font-family: var(--quote-font), "Josefin Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-weight: 300;
+  line-height: 1.5;
+}
 .fgrid {
   display: grid;
   grid-template-columns: 1fr 1fr;

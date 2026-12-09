@@ -7,6 +7,7 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { calcQuotePricing, formatDateBE, formatEuro, parseAmount } from "@/lib/quote-calc";
 import { DOC_CHECKLIST, DOCUMENT_LABELS, ORDER_ACCEPTANCE_TEXT, type QuoteLanguage } from "@/lib/quote-content";
+import { layoutEquipment } from "@/lib/quote-equipment-layout";
 import { pairSpecRows, parseEquipment, parseRemarks, vehicleSpecRows } from "@/lib/quote-view";
 import { TERMS, type TermsSection } from "@/lib/quote-terms";
 
@@ -145,8 +146,9 @@ function renderDocument(doc: PDFKit.PDFDocument, quote: QuoteRecord, buyer: Buye
   if (isOfferte) {
     const equipment = parseEquipment(quote.equipmentText);
     if (equipment.length > 0) {
+      // Eerste blad hier; de volgende bladen maakt renderEquipmentPages zelf aan als de lijst niet past.
       doc.addPage({ size: "A4", margin: 0 });
-      renderEquipmentPage(doc, quote, equipment, t);
+      renderEquipmentPages(doc, quote, equipment, t);
     }
 
     if (quote.photoUrls.length > 0) {
@@ -706,25 +708,34 @@ function centeredMultiColor(
   });
 }
 
-function renderFooter(doc: PDFKit.PDFDocument) {
-  // De voettekst wordt vanaf de onderkant van de pagina opgebouwd (net als
-  // "bottom: 22px" in de referentie), zodat er altijd evenveel lucht onder
-  // blijft staan — ongeacht hoe hoog de regels precies uitvallen.
+const FOOTER_COMPANY_TEXT = "MARTENS EXCLUSIVE BV ";
+const FOOTER_ADDRESS_TEXT = "Assesteenweg 122/3, 1750 Sint-Kwintens-Lennik · BTW BE 0707.682.405 · RPR Brussel";
+const FOOTER_BANK_TEXT =
+  "KBC BE26 7340 7840 7129 (KREDBEBB) · Belfius BE78 0689 4014 9386 (GKCCBEBB) · info@martens-exclusive.be · +32 484 28 85 48 · martens-exclusive.be";
+
+// Waar de voettekst staat. Wordt vanaf de onderkant van de pagina opgebouwd (net als
+// "bottom: 22px" in de referentie), zodat er altijd evenveel lucht onder blijft staan —
+// ongeacht hoe hoog de regels precies uitvallen.
+function getFooterLayout(doc: PDFKit.PDFDocument) {
   const bottomMargin = 22 * PX;
   const lineGap = 3 * PX;
 
-  const companyText = "MARTENS EXCLUSIVE BV ";
-  const addressText = "Assesteenweg 122/3, 1750 Sint-Kwintens-Lennik · BTW BE 0707.682.405 · RPR Brussel";
-  const bankText =
-    "KBC BE26 7340 7840 7129 (KREDBEBB) · Belfius BE78 0689 4014 9386 (GKCCBEBB) · info@martens-exclusive.be · +32 484 28 85 48 · martens-exclusive.be";
-
   doc.font("Regular").fontSize(7.3 * PX);
-  const bankHeight = doc.heightOfString(bankText, { width: CONTENT_W });
-  const addressLineHeight = doc.heightOfString(addressText, { width: CONTENT_W });
+  const bankHeight = doc.heightOfString(FOOTER_BANK_TEXT, { width: CONTENT_W });
+  const addressLineHeight = doc.heightOfString(FOOTER_ADDRESS_TEXT, { width: CONTENT_W });
 
   const bankTop = PAGE_H - bottomMargin - bankHeight;
   const addressTop = bankTop - lineGap - addressLineHeight;
   const dividerY = addressTop - 7 * PX;
+
+  return { bankTop, addressTop, dividerY };
+}
+
+function renderFooter(doc: PDFKit.PDFDocument) {
+  const companyText = FOOTER_COMPANY_TEXT;
+  const addressText = FOOTER_ADDRESS_TEXT;
+  const bankText = FOOTER_BANK_TEXT;
+  const { bankTop, addressTop, dividerY } = getFooterLayout(doc);
 
   divider(doc, dividerY);
 
@@ -756,72 +767,67 @@ function pageHeading(doc: PDFKit.PDFDocument, title: string, subtitle: string) {
   return lineY + 16 * PX;
 }
 
-function renderEquipmentPage(
+// De optielijst over zoveel bladen als nodig: twee kolommen per blad, een categorie die doorloopt
+// krijgt bovenaan de volgende kolom opnieuw zijn kop, en een kop staat nooit alleen onderaan.
+function renderEquipmentPages(
   doc: PDFKit.PDFDocument,
   quote: QuoteRecord,
   equipment: Array<{ kind: "category" | "item"; label: string }>,
   t: (typeof DOCUMENT_LABELS)[QuoteLanguage]
 ) {
-  const top = pageHeading(doc, t.uitrusting, quote.vehicleTitle);
-
   const colGap = 34 * PX;
   const colW = (CONTENT_W - colGap) / 2;
-  const categoryGap = 12 * PX; // extra lucht boven een categorie, behalve de allereerste
+  const headingHeight = 20 * PX;
+  const categoryGap = 12 * PX; // extra lucht boven een categorie, behalve bovenaan een kolom
   const itemGap = 4 * PX;
+  const itemWidth = colW - 12 * PX;
 
-  // Elk item krijgt zijn globale positie mee, zodat de kolomsplitsing hieronder
-  // en het tekenen verderop exact dezelfde hoogtes gebruiken.
-  const tagged = equipment.map((entry, i) => ({ ...entry, i }));
+  // Hoogte van het blok onder de paginatitel, en de onderkant waar de voettekst begint (met wat lucht).
+  const top = 36 * PX + 15 * PX + 15 * PX + 16 * PX;
+  const columnHeight = getFooterLayout(doc).dividerY - 14 * PX - top;
 
-  const heights = tagged.map((entry) =>
-    entry.kind === "category"
-      ? 20 * PX + (entry.i > 0 ? categoryGap : 0)
-      : doc.heightOfString(entry.label, { width: colW - 12 * PX }) + itemGap
-  );
-  const total = heights.reduce((sum, h) => sum + h, 0);
+  const itemHeight = (label: string) => {
+    doc.font("Regular").fontSize(10.5 * PX);
+    return doc.heightOfString(label, { width: itemWidth }) + itemGap;
+  };
 
-  // Splits enkel vóór een categorie, nooit halverwege een categorie en zijn
-  // eigen items: anders komt een kopje verweesd onderaan een kolom te staan
-  // terwijl zijn items in de volgende kolom belanden.
-  let running = 0;
-  let splitAt = tagged.length;
-  for (let i = 0; i < tagged.length; i++) {
-    running += heights[i];
-    const next = tagged[i + 1];
-    if (running >= total / 2 && next && next.kind === "category") {
-      splitAt = i + 1;
-      break;
+  const pages = layoutEquipment(equipment, { columnHeight, headingHeight, categoryGap, itemHeight });
+
+  pages.forEach((columns, pageIndex) => {
+    if (pageIndex > 0) {
+      doc.addPage({ size: "A4", margin: 0 });
     }
-  }
 
-  const columns: Array<typeof tagged> = [tagged.slice(0, splitAt), tagged.slice(splitAt)];
+    const title = pages.length > 1 ? `${t.uitrusting} · ${pageIndex + 1}/${pages.length}` : t.uitrusting;
+    const startY = pageHeading(doc, title, quote.vehicleTitle);
 
-  columns.forEach((entries, col) => {
-    let y = top;
-    const x = MARGIN_X + col * (colW + colGap);
+    columns.forEach((entries, col) => {
+      let y = startY;
+      const x = MARGIN_X + col * (colW + colGap);
 
-    entries.forEach((entry) => {
-      if (entry.kind === "category") {
-        if (entry.i > 0) y += categoryGap;
-        doc
-          .font("SemiBold")
-          .fontSize(9 * PX)
-          .fillColor(INK)
-          .text(entry.label, x, y, { characterSpacing: 9 * PX * 0.28, width: colW });
-        y += 20 * PX;
-      } else {
-        doc.font("Regular").fontSize(10.5 * PX).fillColor(GREY).text("–", x, y, { width: 10 * PX, lineBreak: false });
-        doc
-          .font("Regular")
-          .fontSize(10.5 * PX)
-          .fillColor(INK)
-          .text(entry.label, x + 12 * PX, y, { width: colW - 12 * PX });
-        y += doc.heightOfString(entry.label, { width: colW - 12 * PX }) + itemGap;
-      }
+      entries.forEach((entry, index) => {
+        if (entry.kind === "category") {
+          if (index > 0) y += categoryGap;
+          doc
+            .font("SemiBold")
+            .fontSize(9 * PX)
+            .fillColor(INK)
+            .text(entry.label, x, y, { characterSpacing: 9 * PX * 0.28, width: colW });
+          y += headingHeight;
+        } else {
+          doc.font("Regular").fontSize(10.5 * PX).fillColor(GREY).text("–", x, y, { width: 10 * PX, lineBreak: false });
+          doc
+            .font("Regular")
+            .fontSize(10.5 * PX)
+            .fillColor(INK)
+            .text(entry.label, x + 12 * PX, y, { width: itemWidth });
+          y += itemHeight(entry.label);
+        }
+      });
     });
-  });
 
-  renderFooter(doc);
+    renderFooter(doc);
+  });
 }
 
 function renderPhotosPage(doc: PDFKit.PDFDocument, quote: QuoteRecord, t: (typeof DOCUMENT_LABELS)[QuoteLanguage]) {
