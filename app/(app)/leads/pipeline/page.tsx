@@ -22,6 +22,31 @@ const followUpFormatter = new Intl.DateTimeFormat("nl-BE", {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const createdDayFormatter = new Intl.DateTimeFormat("nl-BE", {
+  day: "numeric",
+  month: "short",
+  timeZone: "Europe/Brussels"
+});
+const createdYearFormatter = new Intl.DateTimeFormat("nl-BE", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "Europe/Brussels"
+});
+
+const yearFormatter = new Intl.DateTimeFormat("nl-BE", { year: "numeric", timeZone: "Europe/Brussels" });
+
+// "12 nov · 27 dagen geleden": wanneer de lead binnenkwam en hoe lang dat al geleden is.
+function formatCreated(createdAt: Date) {
+  const days = Math.max(0, Math.floor((Date.now() - createdAt.getTime()) / DAY_MS));
+  // Het jaar tonen we enkel als de lead uit een ander jaar komt.
+  const sameYear = yearFormatter.format(createdAt) === yearFormatter.format(new Date());
+  const date = (sameYear ? createdDayFormatter : createdYearFormatter).format(createdAt);
+  const age = days === 0 ? "vandaag" : days === 1 ? "gisteren" : `${days} dagen geleden`;
+
+  return `${date} · ${age}`;
+}
+
 type PipelineFilter = "all" | "overdue" | "none" | "hot";
 
 export default async function LeadPipelinePage({
@@ -74,7 +99,7 @@ export default async function LeadPipelinePage({
     return true;
   });
 
-  const boardLeads: BoardLead[] = visibleLeads.map((lead) => ({
+  const mappedLeads: BoardLead[] = visibleLeads.map((lead) => ({
     id: lead.id,
     name: `${lead.firstName} ${lead.lastName}`.trim(),
     status: lead.status,
@@ -87,8 +112,17 @@ export default async function LeadPipelinePage({
     overdueDays: isOverdue(lead)
       ? Math.floor((now.getTime() - (lead.tasks[0]?.dueAt ?? lead.nextFollowUpAt ?? now).getTime()) / DAY_MS)
       : null,
-    nextTask: getNextTask(lead.tasks, now)
+    nextTask: getNextTask(lead.tasks, now),
+    createdLabel: formatCreated(lead.createdAt),
+    createdAt: lead.createdAt.getTime()
   }));
+
+  // Nieuwe leads: de oudste bovenaan, zodat je ze in volgorde van binnenkomst kan verwerken.
+  // De andere fases behouden hun volgorde (de bord-kolommen filteren per fase).
+  const boardLeads: BoardLead[] = [
+    ...mappedLeads.filter((lead) => lead.status === "NEW").sort((a, b) => a.createdAt - b.createdAt),
+    ...mappedLeads.filter((lead) => lead.status !== "NEW")
+  ];
 
   const columns = leadStatuses
     .filter((status) => status !== "WON" && status !== "LOST")

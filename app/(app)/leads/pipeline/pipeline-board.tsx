@@ -20,6 +20,10 @@ export type BoardLead = {
   overdueDays: number | null;
   // Eerstvolgende open taak, bv. "Terugbellen".
   nextTask: NextTask | null;
+  // Wanneer de lead binnenkwam, bv. "12 nov · 27 dagen geleden".
+  createdLabel: string;
+  // Tijdstip (ms) van binnenkomst, enkel om te sorteren.
+  createdAt: number;
 };
 
 export type BoardColumn = {
@@ -181,6 +185,8 @@ export function PipelineBoard({ columns, leads: initialLeads }: PipelineBoardPro
                         </p>
 
                         <TaskLine lead={lead} />
+
+                        <p className="mt-2 text-[11px] text-black/40">Binnengekomen {lead.createdLabel}</p>
                       </Link>
 
                       <div className="flex items-center justify-between gap-2 border-t border-black/8 px-3.5 py-2">
