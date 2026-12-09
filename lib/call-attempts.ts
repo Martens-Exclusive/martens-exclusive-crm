@@ -48,8 +48,11 @@ export function getNextAttemptDueAt(failedAttempts: number, now: Date): Date {
   return due;
 }
 
+// Alle belpoging-taken beginnen hiermee, zodat ze herkend en samen afgesloten kunnen worden.
+export const ATTEMPT_TASK_PREFIX = "Terugbellen (poging";
+
 export function getAttemptTaskTitle(attemptNumber: number): string {
-  return `Terugbellen (poging ${attemptNumber} van ${MAX_CALL_ATTEMPTS})`;
+  return `${ATTEMPT_TASK_PREFIX} ${attemptNumber} van ${MAX_CALL_ATTEMPTS})`;
 }
 
 // Bericht dat je zelf kan kopiëren en via WhatsApp of mail versturen. Er vertrekt niets automatisch.

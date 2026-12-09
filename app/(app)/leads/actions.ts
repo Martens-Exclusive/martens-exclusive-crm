@@ -16,6 +16,7 @@ import {
 } from "@/lib/needs-analysis";
 import { readProfileFromForm } from "@/lib/needs-profile";
 import {
+  ATTEMPT_TASK_PREFIX,
   MAX_CALL_ATTEMPTS,
   getAttemptTaskTitle,
   getNextAttemptDueAt,
@@ -541,7 +542,19 @@ export async function updateLead(_: UpdateLeadState, formData: FormData) {
     revalidatePath("/customers");
   }
 
+  // Aan de lijn geweest: de openstaande belpoging-taken zijn overbodig. De opvolgdatum van de lead
+  // herberekenen we enkel als je ze niet zelf in dit formulier aangepast hebt.
+  if (
+    existingLead.status !== parsedLead.data.status &&
+    !isCallAttemptStatus(parsedLead.data.status) &&
+    (await closeCallAttemptTasks(existingLead.id)) > 0 &&
+    existingFollowUpTime === nextFollowUpTime
+  ) {
+    await syncLeadFollowUp(existingLead.id);
+  }
+
   revalidatePath("/leads");
+  revalidatePath("/tasks");
   revalidatePath(`/leads/${existingLead.id}`);
 
   return {
@@ -610,10 +623,15 @@ export async function moveLeadStatus(
     }
   });
 
+  if (!isCallAttemptStatus(status) && (await closeCallAttemptTasks(lead.id)) > 0) {
+    await syncLeadFollowUp(lead.id);
+  }
+
   revalidatePath("/leads");
   revalidatePath("/leads/pipeline");
   revalidatePath(`/leads/${lead.id}`);
   revalidatePath("/dashboard");
+  revalidatePath("/tasks");
 
   return { success: true };
 }
@@ -1158,6 +1176,11 @@ export async function createAppointment(
     });
   }
 
+  // Er is een afspraak: de belpoging-taken zijn overbodig.
+  if ((await closeCallAttemptTasks(existingLead.id)) > 0) {
+    await syncLeadFollowUp(existingLead.id);
+  }
+
   await prisma.activity.create({
     data: {
       leadId: existingLead.id,
@@ -1176,6 +1199,7 @@ export async function createAppointment(
   revalidatePath("/leads");
   revalidatePath("/leads/pipeline");
   revalidatePath("/dashboard");
+  revalidatePath("/tasks");
 
   return {
     message: "Afspraak opgeslagen.",
@@ -1423,6 +1447,17 @@ export async function deleteAppointment(formData: FormData) {
 
   revalidatePath(`/leads/${appointment.leadId}`);
   revalidatePath("/appointments");
+}
+
+// De lead is aan de lijn geweest (of heeft een afspraak): de openstaande "Terugbellen (poging n van 7)"-taken
+// zijn overbodig en worden afgesloten. Andere taken van de lead blijven staan.
+async function closeCallAttemptTasks(leadId: string) {
+  const result = await prisma.task.updateMany({
+    where: { leadId, status: "OPEN", title: { startsWith: ATTEMPT_TASK_PREFIX } },
+    data: { status: "COMPLETED", completedAt: new Date() }
+  });
+
+  return result.count;
 }
 
 // De eerstvolgende open taak bepaalt de opvolgdatum van de lead. Zo tonen pipeline, leadlijst en
